@@ -1,12 +1,32 @@
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import './App.css'
 
 function App() {
   const [tipo, setTipo] = useState('SP')
   const [senhaEmitida, setSenhaEmitida] = useState('')
   const [senhaChamada, setSenhaChamada] = useState('')
+  const [ultimasSenhas, setUltimasSenhas] = useState([])
   const [mensagem, setMensagem] = useState('Sistema pronto para atendimento.')
+
+  async function carregarUltimas() {
+    try {
+      const resposta = await fetch('http://127.0.0.1:5000/api/senhas/ultimas')
+      const resultado = await resposta.json()
+
+      if (!resposta.ok) {
+        throw new Error(resultado.erro || 'Erro ao carregar últimas senhas.')
+      }
+
+      setUltimasSenhas(resultado.senhas || [])
+    } catch (erro) {
+      setMensagem(erro.message)
+    }
+  }
+
+  useEffect(() => {
+    carregarUltimas()
+  }, [])
 
   async function enviar(url, dados) {
     try {
@@ -30,6 +50,7 @@ function App() {
 
       if (url === '/api/senhas/proxima' && resultado.numero) {
         setSenhaChamada(resultado.numero)
+        carregarUltimas()
       }
 
     } catch (erro) {
@@ -81,6 +102,36 @@ function App() {
         }>
           Finalizar atendimento
         </button>
+      </section>
+
+<button disabled={!senhaChamada} onClick={() =>
+  enviar('/api/atendimentos/rechamar', { numero: senhaChamada })
+}>
+  Chamar novamente
+</button>
+
+<button disabled={!senhaChamada} onClick={() =>
+  enviar('/api/atendimentos/nao-compareceu', { numero: senhaChamada })
+}>
+  Não compareceu
+</button>
+
+      <section className="painel">
+        <h2>Últimas cinco senhas chamadas</h2>
+
+        {ultimasSenhas.length === 0 ? (
+          <p>Nenhuma chamada registrada.</p>
+        ) : (
+          <ul>
+            {ultimasSenhas.map((senha) => (
+              <li key={senha.numero}>
+                <strong>{senha.numero}</strong>
+                {' — Tipo: '}{senha.tipo}
+                {' — Guichê: '}{senha.guiche_id}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <div className="mensagem">{mensagem}</div>

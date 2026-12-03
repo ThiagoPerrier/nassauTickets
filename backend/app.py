@@ -236,6 +236,156 @@ def finalizar_atendimento():
         conexao.close()
 
 
+@app.route("/api/atendimentos/rechamar", methods=["POST"])
+def rechamar_senha():
+    dados = request.get_json(silent=True) or {}
+    numero = dados.get("numero")
+
+    if not numero:
+        return jsonify({"erro": "Informe o número da senha."}), 400
+
+    conexao = conectar()
+    if conexao is None:
+        return jsonify({"erro": "Erro de conexão com o banco."}), 500
+
+    cursor = conexao.cursor()
+
+    try:
+        conexao.start_transaction()
+
+        cursor.execute("""
+            SELECT id FROM senhas
+            WHERE numero = %s AND status = 'CHAMADA'
+            FOR UPDATE
+        """, (numero,))
+
+        senha = cursor.fetchone()
+
+        if senha is None:
+            conexao.rollback()
+            return jsonify({"erro": "Senha não está aguardando a segunda chamada."}), 404
+
+        cursor.execute("""
+            UPDATE senhas
+            SET status = 'CHAMADA_NOVAMENTE'
+            WHERE id = %s
+        """, (senha[0],))
+
+        cursor.execute("""
+            UPDATE atendimentos
+            SET segunda_chamada = NOW()
+            WHERE senha_id = %s
+        """, (senha[0],))
+
+        conexao.commit()
+
+        return jsonify({
+            "mensagem": "Segunda chamada registrada!",
+            "numero": numero,
+            "status": "CHAMADA_NOVAMENTE"
+        }), 200
+
+    except Exception as erro:
+        conexao.rollback()
+        print("Erro na segunda chamada:", erro)
+        return jsonify({"erro": "Não foi possível registrar a segunda chamada."}), 500
+
+    finally:
+        cursor.close()
+        conexao.close()
+
+
+@app.route("/api/senhas/ultimas", methods=["GET"])
+def ultimas_senhas():
+    conexao = conectar()
+
+    if conexao is None:
+        return jsonify({"erro": "Erro de conexão com o banco."}), 500
+
+    cursor = conexao.cursor(dictionary=True)
+
+    try:
+        cursor.execute("""
+            SELECT
+                s.numero,
+                s.tipo,
+                a.guiche_id,
+                a.primeira_chamada
+            FROM atendimentos a
+            INNER JOIN senhas s ON s.id = a.senha_id
+            WHERE a.primeira_chamada IS NOT NULL
+            ORDER BY a.primeira_chamada DESC
+            LIMIT 5
+        """)
+
+        senhas = cursor.fetchall()
+
+        return jsonify({"senhas": senhas}), 200
+
+    except Exception as erro:
+        print("Erro ao consultar últimas senhas:", erro)
+        return jsonify({
+            "erro": "Não foi possível consultar as últimas senhas."
+        }), 500
+
+    finally:
+        cursor.close()
+        conexao.close()
+
+
+@app.route("/api/atendimentos/nao-compareceu", methods=["POST"])
+def nao_compareceu():
+    dados = request.get_json(silent=True) or {}
+    numero = dados.get("numero")
+
+    if not numero:
+        return jsonify({"erro": "Informe o número da senha."}), 400
+
+    conexao = conectar()
+    if conexao is None:
+        return jsonify({"erro": "Erro de conexão com o banco."}), 500
+
+    cursor = conexao.cursor()
+
+    try:
+        conexao.start_transaction()
+
+        cursor.execute("""
+            SELECT id FROM senhas
+            WHERE numero = %s AND status = 'CHAMADA_NOVAMENTE'
+            FOR UPDATE
+        """, (numero,))
+
+        senha = cursor.fetchone()
+
+        if senha is None:
+            conexao.rollback()
+            return jsonify({"erro": "Senha não está na segunda chamada."}), 404
+
+        cursor.execute("""
+            UPDATE senhas
+            SET status = 'NAO_COMPARECEU'
+            WHERE id = %s
+        """, (senha[0],))
+
+        conexao.commit()
+
+        return jsonify({
+            "mensagem": "Não comparecimento registrado!",
+            "numero": numero,
+            "status": "NAO_COMPARECEU"
+        }), 200
+
+    except Exception as erro:
+        conexao.rollback()
+        print("Erro ao registrar não comparecimento:", erro)
+        return jsonify({"erro": "Não foi possível registrar o não comparecimento."}), 500
+
+    finally:
+        cursor.close()
+        conexao.close()
+
+
 @app.route("/api/senhas/proxima", methods=["POST"])
 def chamar_proxima_senha():
     dados = request.get_json(silent=True) or {}
