@@ -7,3 +7,11 @@ yarn-error.log*
 dist/
 build/
 .DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+
+# Variáveis de ambiente e senhas
+.env
